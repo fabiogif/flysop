@@ -398,17 +398,14 @@ Não"],
         $this->post(route('public.surveys.store', $survey->public_token), [
             'answers' => [$choice->id => 'Não', $text->id => 'ok'],
             'justifications' => [$choice->id => '  Atrasou demais  ', $text->id => 'ignorada'],
-            'respondent_name' => '  Maria  ',
         ])->assertRedirect(route('public.surveys.thanks', $survey->public_token));
 
         $this->assertDatabaseHas('survey_answers', ['survey_question_id' => $choice->id, 'value' => 'Não', 'justification' => 'Atrasou demais']);
         $this->assertDatabaseHas('survey_answers', ['survey_question_id' => $text->id, 'justification' => null]);
-        $this->assertDatabaseHas('survey_responses', ['survey_id' => $survey->id, 'respondent_name' => 'Maria']);
 
         $this->get(route('surveys.responses', $survey->id))
             ->assertOk()
-            ->assertSee('Justificativa: Atrasou demais')
-            ->assertSee('Maria');
+            ->assertSee('Justificativa: Atrasou demais');
     }
     public function test_number_question_accepts_only_numbers(): void
     {

@@ -68,7 +68,7 @@
     @forelse ($responses as $response)
         <div class="card mb-3">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <span>Resposta #{{ $response->id }} — {{ $response->respondent_name ?: 'Anônimo' }}</span>
+                <span>Resposta #{{ $response->id }}</span>
                 <span>
                     <small class="text-muted mr-2">
                         {{ $response->submitted_at ? $response->submitted_at->format('d/m/Y H:i') : '—' }}

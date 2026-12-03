@@ -38,7 +38,6 @@ class StoreSurveyResponse extends FormRequest
         }
 
         $rules = [
-            'respondent_name' => ['nullable', 'string', 'max:255'],
             // Id aleatório do aparelho (app sem login): base da chave anônima de "uma resposta por pessoa"
             'device_id' => ['nullable', 'string', 'max:64'],
             'answers' => ['nullable', 'array'],
@@ -80,7 +79,6 @@ class StoreSurveyResponse extends FormRequest
             'answers.*.max' => 'Informe um valor válido.',
             'answers.*.integer' => 'Informe um valor de 1 a 5.',
             'answers.*.regex' => 'Informe apenas números.',
-            'respondent_name.max' => 'O nome deve ter no máximo 255 caracteres.',
             'justifications.*.max' => 'A justificativa deve ter no máximo 2000 caracteres.',
         ];
     }

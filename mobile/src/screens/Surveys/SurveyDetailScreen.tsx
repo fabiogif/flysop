@@ -25,7 +25,6 @@ export const SurveyDetailScreen: React.FC<SurveyDetailScreenProps> = ({
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [answers, setAnswers] = useState<Record<number, string | number>>({});
   const [justifications, setJustifications] = useState<Record<number, string>>({});
-  const [respondentName, setRespondentName] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
@@ -82,7 +81,6 @@ export const SurveyDetailScreen: React.FC<SurveyDetailScreenProps> = ({
       await apiClient.post(`/surveys/${token}/responses`, {
         answers,
         justifications,
-        respondent_name: respondentName.trim() || null,
         device_id: await getSurveyDeviceId().catch(() => null),
       });
       await saveAnsweredSurvey(token).catch(() => {});
@@ -166,21 +164,6 @@ export const SurveyDetailScreen: React.FC<SurveyDetailScreenProps> = ({
 
         {/* Dynamic Questions Renderer */}
         <View style={styles.questionsList}>
-          <View style={styles.questionCard}>
-            <Text style={styles.questionPrompt}>Seu nome (opcional)</Text>
-            <TextInput
-              style={styles.nameInput}
-              placeholder="Deixe em branco para responder anonimamente"
-              value={respondentName}
-              onChangeText={setRespondentName}
-              maxLength={255}
-              autoComplete="name"
-            />
-            <Text style={styles.nameHint}>
-              Se informado, o nome fica visível para a equipe que analisa as respostas.
-            </Text>
-          </View>
-
           {survey.questions?.map((q, idx) => (
             <View key={q.id} style={styles.questionCard}>
               <Text style={styles.questionPrompt}>
@@ -391,11 +374,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#111827',
     backgroundColor: '#FFFFFF',
-  },
-  nameHint: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginTop: 6,
   },
   choiceGroup: {
     gap: 8,

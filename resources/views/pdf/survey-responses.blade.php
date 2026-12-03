@@ -55,7 +55,7 @@
     @forelse ($responses as $response)
         @php $answers = $response->answers->keyBy('survey_question_id'); @endphp
         <div class="response">
-            <strong>Resposta #{{ $response->id }} — {{ $response->respondent_name ?: 'Anônimo' }}</strong>
+            <strong>Resposta #{{ $response->id }}</strong>
             <span class="muted">— {{ $response->submitted_at?->format('d/m/Y H:i') ?? '—' }}</span>
             <table class="grid">
                 @foreach ($survey->questions as $question)

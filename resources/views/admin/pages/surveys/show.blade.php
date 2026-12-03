@@ -135,7 +135,6 @@
                     <thead>
                         <tr>
                             <th>Enviada em</th>
-                            <th>Nome</th>
                             <th>IP</th>
                             <th>Respostas</th>
                             <th></th>
@@ -145,7 +144,6 @@
                         @forelse ($recentResponses as $response)
                             <tr>
                                 <td>{{ $response->submitted_at ? $response->submitted_at->format('d/m/Y H:i') : '—' }}</td>
-                                <td>{{ $response->respondent_name ?: 'Anônimo' }}</td>
                                 <td>{{ $response->ip ?? '—' }}</td>
                                 <td>{{ $response->answers_count }}</td>
                                 <td class="text-right">
@@ -159,7 +157,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="5" class="ciop-empty">Nenhuma resposta ainda.</td></tr>
+                            <tr><td colspan="4" class="ciop-empty">Nenhuma resposta ainda.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

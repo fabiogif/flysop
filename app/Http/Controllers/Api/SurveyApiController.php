@@ -86,7 +86,6 @@ class SurveyApiController extends Controller
         $response = $this->surveyService->submitResponse($survey, $request->input('answers', []), [
             'ip' => $request->ip(),
             'justifications' => $request->input('justifications', []),
-            'respondent_name' => $request->input('respondent_name'),
             'respondent_key' => $respondentKey,
         ]);
 

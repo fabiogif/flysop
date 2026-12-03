@@ -218,9 +218,8 @@ class SurveyService
 
     /**
      * @param  array<int|string, mixed>  $answers  keyed by question id
-     * @param  array{ip?: ?string, justifications?: array<int|string, mixed>, respondent_name?: ?string, respondent_key?: ?string}  $meta
-     *         justifications: por id de pergunta (só as com allow_justification); respondent_name: opcional,
-     *         sem nome a resposta continua anônima; respondent_key: ver respondentKey()
+     * @param  array{ip?: ?string, justifications?: array<int|string, mixed>, respondent_key?: ?string}  $meta
+     *         justifications: por id de pergunta (só as com allow_justification); respondent_key: ver respondentKey()
      */
     public function submitResponse(Survey $survey, array $answers, array $meta = []): SurveyResponse
     {
@@ -269,7 +268,6 @@ class SurveyService
         try {
             $response = SurveyResponse::create([
                 'survey_id' => $survey->id,
-                'respondent_name' => trim((string) ($meta['respondent_name'] ?? '')) ?: null,
                 'respondent_key' => $respondentKey,
                 'submitted_at' => now(),
                 'ip' => $meta['ip'] ?? null,
