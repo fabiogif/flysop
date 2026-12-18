@@ -19,11 +19,16 @@ class SurveyFactory extends Factory
             'description' => $this->faker->sentence(10),
             'public_token' => (string) Str::uuid(),
             'is_active' => true,
+            'status' => Survey::STATUS_PUBLISHED,
+            'limit_one_response' => true,
         ];
     }
 
     public function inactive(): self
     {
-        return $this->state(fn () => ['is_active' => false]);
+        return $this->state(fn () => [
+            'is_active' => false,
+            'status' => Survey::STATUS_CLOSED,
+        ]);
     }
 }

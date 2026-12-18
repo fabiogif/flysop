@@ -13,6 +13,12 @@ class SurveyAnswer extends Model
         'survey_response_id',
         'survey_question_id',
         'value',
+        'value_json',
+        'justification',
+    ];
+
+    protected $casts = [
+        'value_json' => 'array',
     ];
 
     public function response()

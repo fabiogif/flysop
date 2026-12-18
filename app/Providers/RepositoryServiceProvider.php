@@ -9,6 +9,7 @@ use App\Repositories\{
     OccurrenceRepository,
     TypeOccurrenceRepository,
     DriverRepository,
+    SurveyRepository,
 };
 use App\Repositories\Contracts\{
     ClientConsumerRepositoryInterface,
@@ -17,6 +18,7 @@ use App\Repositories\Contracts\{
     TenantRepositoryInterface,
     TypeOccurrenceRepositoryInterface,
     DriverRepositoryInterface,
+    SurveyRepositoryInterface,
 };
 use App\Services\DashboardService;
 use App\Services\Contracts\DashboardServiceInterface;
@@ -59,6 +61,10 @@ class RepositoryServiceProvider extends ServiceProvider
         $this->app->bind(
             DriverRepositoryInterface::class,
             DriverRepository::class
+        );
+        $this->app->bind(
+            SurveyRepositoryInterface::class,
+            SurveyRepository::class
         );
     }
 

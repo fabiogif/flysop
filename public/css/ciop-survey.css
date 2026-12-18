@@ -200,3 +200,88 @@ body.ciop-survey-body {
 .ciop-survey-submit:hover {
   background: var(--ciop-accent);
 }
+
+.ciop-survey-hp {
+  position: absolute;
+  left: -10000px;
+  height: 0;
+  overflow: hidden;
+}
+
+.ciop-survey-progress {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+  color: var(--ciop-muted);
+}
+
+.ciop-survey-progress-track {
+  height: 4px;
+  background: #d7e3e6;
+  border-radius: 999px;
+  margin-bottom: 1.25rem;
+}
+
+.ciop-survey-progress-track span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ciop-teal);
+}
+
+.ciop-survey-section h2 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+}
+
+.ciop-survey-form [hidden] {
+  display: none !important;
+}
+
+.ciop-survey-field > .ciop-survey-hint {
+  margin: -0.15rem 0 0.75rem;
+}
+
+.ciop-survey-choice input {
+  accent-color: var(--ciop-teal);
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 auto;
+}
+
+.ciop-survey-other {
+  margin-top: 0.45rem;
+}
+
+.ciop-survey-nav {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+
+.ciop-survey-nav .ciop-survey-submit,
+.ciop-survey-nav .ciop-survey-secondary {
+  flex: 1;
+  width: auto;
+  margin-top: 0;
+}
+
+.ciop-survey-secondary {
+  background: transparent;
+  color: var(--ciop-teal);
+  border: 1px solid var(--ciop-teal);
+  border-radius: 999px;
+  min-height: 2.75rem;
+  padding: 0.6rem 1rem;
+  font-weight: 700;
+}
+
+.ciop-survey-question-image {
+  width: min(100%, 28rem);
+  margin: 0 0 0.75rem;
+  border-radius: 0.35rem;
+}
+
+.ciop-survey-grid {
+  display: grid;
+  gap: 0.35rem;
+}

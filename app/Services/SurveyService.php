@@ -6,11 +6,29 @@ use App\Models\Survey;
 use App\Models\SurveyAnswer;
 use App\Models\SurveyQuestion;
 use App\Models\SurveyResponse;
+use App\Models\SurveyResponseFile;
+use App\Models\SurveySection;
 use App\Models\User;
+use App\Repositories\Contracts\SurveyRepositoryInterface;
+use App\Services\Survey\HtmlSanitizer;
+use App\Services\Survey\QuestionTypes\QuestionTypeFactory;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 
 class SurveyService
 {
+    public const ALREADY_ANSWERED = 'Você já respondeu esta pesquisa.';
+
+    public function __construct(
+        protected SurveyRepositoryInterface $surveys,
+        protected QuestionTypeFactory $types,
+        protected HtmlSanitizer $html
+    ) {
+    }
+
     /**
      * Sem DB::transaction() envolvendo múltiplos statements — em produção (Fly.io) a
      * conexão passa por um pooler local (PgCat/PgBouncer-style, 127.0.0.1:5432) em modo
@@ -26,12 +44,9 @@ class SurveyService
      */
     public function createSurvey(array $data, User $user): Survey
     {
-        $survey = Survey::create([
+        $survey = Survey::create(array_merge($this->attributesFrom($data, true), [
             'tenant_id' => $user->tenant_id,
-            'title' => $data['title'],
-            'description' => $data['description'] ?? null,
-            'is_active' => (bool) ($data['is_active'] ?? true),
-        ]);
+        ]));
 
         $this->syncQuestions($survey, $data['questions'] ?? []);
 
@@ -40,141 +55,418 @@ class SurveyService
 
     public function updateSurvey(Survey $survey, array $data): Survey
     {
-        $survey->update([
-            'title' => $data['title'],
-            'description' => $data['description'] ?? null,
-            'is_active' => (bool) ($data['is_active'] ?? false),
-        ]);
-
+        $survey->update($this->attributesFrom($data, false));
         $this->syncQuestions($survey, $data['questions'] ?? []);
 
         return $survey->fresh('questions');
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function attributesFrom(array $data, bool $defaultActive): array
+    {
+        if (!empty($data['status']) && in_array($data['status'], Survey::STATUSES, true)) {
+            $status = $data['status'];
+        } else {
+            $active = array_key_exists('is_active', $data) ? (bool) $data['is_active'] : $defaultActive;
+            $status = $active ? Survey::STATUS_PUBLISHED : Survey::STATUS_CLOSED;
+        }
+
+        return [
+            'title' => $data['title'],
+            'description' => $this->html->clean($data['description'] ?? null),
+            'status' => $status,
+            'is_active' => $status === Survey::STATUS_PUBLISHED,
+            'confirmation_message' => $this->html->clean($data['confirmation_message'] ?? null),
+            'collect_email' => (bool) ($data['collect_email'] ?? false),
+            'limit_one_response' => array_key_exists('limit_one_response', $data)
+                ? (bool) $data['limit_one_response']
+                : true,
+            'shuffle_questions' => (bool) ($data['shuffle_questions'] ?? false),
+            'opens_at' => $data['opens_at'] ?? null,
+            'closes_at' => $data['closes_at'] ?? null,
+        ];
+    }
+
+    /**
+     * Atualiza no lugar as perguntas que voltaram com id, cria as novas e apaga só as
+     * removidas. Apagar todas e recriar disparava o cascade de survey_answers.
+     * O id só é aceito se pertencer a esta pesquisa.
+     */
     public function syncQuestions(Survey $survey, array $questions): void
     {
-        $survey->questions()->delete();
+        $existing = $survey->questions()->get()->keyBy('id');
+        $existingSections = $survey->sections()->get();
+        $sectionIdsByKey = [];
+        $keptQuestionIds = [];
+        $keptSectionIds = [];
 
         foreach (array_values($questions) as $index => $question) {
-            $type = $question['type'];
-            $options = null;
-
-            if ($type === SurveyQuestion::TYPE_SINGLE_CHOICE) {
-                $options = array_values(array_filter(array_map('trim', $question['options'] ?? []), fn ($o) => $o !== ''));
+            $sectionTitle = trim((string) ($question['section_title'] ?? '')) ?: 'Perguntas';
+            $sectionKey = mb_strtolower($sectionTitle);
+            if (!isset($sectionIdsByKey[$sectionKey])) {
+                $section = null;
+                $postedSectionId = (int) ($question['section_id'] ?? 0);
+                if ($postedSectionId) {
+                    $section = $existingSections->firstWhere('id', $postedSectionId);
+                }
+                if (!$section) {
+                    $section = $existingSections->first(function (SurveySection $candidate) use ($sectionKey, $keptSectionIds) {
+                        return mb_strtolower($candidate->title) === $sectionKey
+                            && !in_array($candidate->id, $keptSectionIds, true);
+                    });
+                }
+                if ($section) {
+                    $section->update([
+                        'title' => $sectionTitle,
+                        'position' => count($sectionIdsByKey),
+                    ]);
+                } else {
+                    $section = $survey->sections()->create([
+                        'title' => $sectionTitle,
+                        'position' => count($sectionIdsByKey),
+                    ]);
+                    $existingSections->push($section);
+                }
+                $sectionIdsByKey[$sectionKey] = $section->id;
+                $keptSectionIds[] = $section->id;
             }
 
-            $survey->questions()->create([
+            $type = $question['type'];
+            $attributes = [
+                'section_id' => $sectionIdsByKey[$sectionKey],
                 'type' => $type,
                 'prompt' => $question['prompt'],
-                'options' => $options,
+                'description' => $this->html->clean($question['description'] ?? null),
+                'options' => $this->choiceLabels($type, $question),
+                'config' => $this->configFor($type, $question),
                 'required' => (bool) ($question['required'] ?? true),
+                'allow_justification' => $type === SurveyQuestion::TYPE_SINGLE_CHOICE
+                    && (bool) ($question['allow_justification'] ?? false),
                 'sort_order' => (int) ($question['sort_order'] ?? $index),
-            ]);
+            ];
+
+            $current = $existing->get((int) ($question['id'] ?? 0));
+            if (isset($question['image']) && $question['image'] instanceof UploadedFile && $question['image']->isValid()) {
+                $attributes['image_path'] = $question['image']->store('surveys/' . $survey->id, 'public');
+            }
+
+            if ($current) {
+                $current->update($attributes);
+                $saved = $current;
+                $keptQuestionIds[] = $current->id;
+            } else {
+                $saved = $survey->questions()->create($attributes);
+            }
+
+            $this->syncOptions($saved, $question);
         }
+
+        $removedIds = $existing->keys()->diff($keptQuestionIds);
+        if ($removedIds->isNotEmpty()) {
+            SurveyQuestion::whereIn('id', $removedIds)->delete();
+        }
+
+        $survey->sections()->whereNotIn('id', $keptSectionIds ?: [0])->delete();
+    }
+
+    /**
+     * @return array<int, string>|null
+     */
+    private function choiceLabels(string $type, array $question): ?array
+    {
+        if (!in_array($type, SurveyQuestion::CHOICE_TYPES, true)) {
+            return null;
+        }
+
+        $labels = array_values(array_filter(array_map(
+            fn ($option) => trim((string) $option),
+            $question['options'] ?? []
+        ), fn ($option) => $option !== ''));
+
+        if (!empty($question['allow_other']) && !in_array('Outro', $labels, true)) {
+            $labels[] = 'Outro';
+        }
+
+        return $labels;
+    }
+
+    private function configFor(string $type, array $question): ?array
+    {
+        if ($type === SurveyQuestion::TYPE_SCALE) {
+            return [
+                'min' => (int) ($question['scale_min'] ?? 1),
+                'max' => (int) ($question['scale_max'] ?? 5),
+            ];
+        }
+
+        if ($type === SurveyQuestion::TYPE_RATING) {
+            return ['max' => (int) ($question['scale_max'] ?? 5)];
+        }
+
+        if ($type === SurveyQuestion::TYPE_FILE) {
+            return ['max_kb' => 5120, 'mimes' => ['jpg', 'jpeg', 'png', 'pdf']];
+        }
+
+        if (in_array($type, SurveyQuestion::GRID_TYPES, true)) {
+            return [
+                'rows' => array_values($question['grid_rows'] ?? []),
+                'columns' => array_values($question['grid_columns'] ?? []),
+            ];
+        }
+
+        if (in_array($type, SurveyQuestion::CHOICE_TYPES, true)) {
+            return ['allow_other' => (bool) ($question['allow_other'] ?? false)];
+        }
+
+        return null;
+    }
+
+    private function syncOptions(SurveyQuestion $question, array $payload): void
+    {
+        $question->choiceOptions()->delete();
+        $rows = [];
+
+        if (in_array($question->type, SurveyQuestion::CHOICE_TYPES, true)) {
+            foreach ($question->options ?? [] as $position => $label) {
+                $rows[] = [
+                    'label' => $label,
+                    'is_other' => !empty($payload['allow_other']) && $label === 'Outro',
+                    'axis' => 'choice',
+                    'position' => $position,
+                ];
+            }
+        }
+
+        if (in_array($question->type, SurveyQuestion::GRID_TYPES, true)) {
+            foreach (($question->config['rows'] ?? []) as $position => $label) {
+                $rows[] = ['label' => $label, 'is_other' => false, 'axis' => 'row', 'position' => $position];
+            }
+            foreach (($question->config['columns'] ?? []) as $position => $label) {
+                $rows[] = ['label' => $label, 'is_other' => false, 'axis' => 'column', 'position' => $position];
+            }
+        }
+
+        foreach ($rows as $row) {
+            $question->choiceOptions()->create($row);
+        }
+    }
+
+    /**
+     * @param  array{date_from?: ?string, date_to?: ?string}  $period
+     */
+    public function responsesQuery(Survey $survey, array $period = []): HasMany
+    {
+        return $survey->responses()
+            ->when($period['date_from'] ?? null, fn ($q, $from) => $q->where('submitted_at', '>=', Carbon::parse($from)->startOfDay()))
+            ->when($period['date_to'] ?? null, fn ($q, $to) => $q->where('submitted_at', '<=', Carbon::parse($to)->endOfDay()));
+    }
+
+    /**
+     * @param  array{date_from?: ?string, date_to?: ?string}  $period
+     * @return array<int, array{question: SurveyQuestion, total: int, counts: array<string, int>, average: ?float}>
+     */
+    public function summarize(Survey $survey, array $period = []): array
+    {
+        $survey->loadMissing('questions.choiceOptions');
+        $questions = $survey->questions;
+        $responseIds = $this->responsesQuery($survey, $period)->reorder()->select('id');
+
+        $totals = SurveyAnswer::query()
+            ->whereIn('survey_response_id', $responseIds)
+            ->whereIn('survey_question_id', $questions->pluck('id'))
+            ->selectRaw('survey_question_id, count(*) as total')
+            ->groupBy('survey_question_id')
+            ->pluck('total', 'survey_question_id');
+
+        $aggregateIds = $questions
+            ->filter(fn (SurveyQuestion $question) => $this->types->make($question->type)->aggregates())
+            ->pluck('id');
+
+        $byQuestion = SurveyAnswer::query()
+            ->whereIn('survey_response_id', $responseIds)
+            ->whereIn('survey_question_id', $aggregateIds)
+            ->get(['survey_question_id', 'value', 'value_json'])
+            ->groupBy('survey_question_id');
+
+        return $questions->map(function (SurveyQuestion $question) use ($totals, $byQuestion) {
+            $summary = $this->types->make($question->type)->summary(
+                $question,
+                $byQuestion->get($question->id, collect())
+            );
+
+            return [
+                'question' => $question,
+                'total' => (int) ($totals[$question->id] ?? 0),
+                'counts' => $summary['counts'],
+                'average' => $summary['average'],
+            ];
+        })->values()->all();
     }
 
     public function findActiveByToken(string $token): ?Survey
     {
-        return Survey::with('questions')
-            ->where('public_token', $token)
-            ->where('is_active', true)
-            ->first();
+        return $this->surveys->findAcceptingByPublicToken($token);
     }
 
     public function findByToken(string $token): ?Survey
     {
-        return Survey::with('questions')
-            ->where('public_token', $token)
-            ->first();
+        return $this->surveys->findByPublicToken($token);
+    }
+
+    public function orderedForDisplay(Survey $survey, ?int $seed = null): Survey
+    {
+        $survey->loadMissing(['sections.questions.choiceOptions', 'questions.choiceOptions']);
+        if ($seed === null || !$survey->shuffle_questions) {
+            return $survey;
+        }
+
+        $sort = function ($question) use ($seed) {
+            return sprintf('%u', crc32($seed . '-' . $question->id));
+        };
+
+        if ($survey->sections->isNotEmpty()) {
+            $survey->sections->each(function (SurveySection $section) use ($sort) {
+                $section->setRelation('questions', $section->questions->sortBy($sort)->values());
+            });
+        }
+
+        $survey->setRelation('questions', $survey->questions->sortBy($sort)->values());
+
+        return $survey;
+    }
+
+    public function respondentKey(?string $identity): ?string
+    {
+        return $identity ? hash_hmac('sha256', $identity, (string) config('app.key')) : null;
+    }
+
+    public function hasResponded(Survey $survey, ?string $respondentKey): bool
+    {
+        return $survey->limitsOneResponse()
+            && $respondentKey !== null
+            && $survey->responses()->where('respondent_key', $respondentKey)->exists();
     }
 
     /**
-     * @param  array<int|string, mixed>  $answers  keyed by question id
+     * @return array<int, int>
      */
-    public function submitResponse(Survey $survey, array $answers, ?string $ip = null): SurveyResponse
+    public function answeredSurveyIds(?string $respondentKey): array
     {
-        if (!$survey->is_active) {
+        if ($respondentKey === null) {
+            return [];
+        }
+
+        return SurveyResponse::where('respondent_key', $respondentKey)->pluck('survey_id')->all();
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $answers
+     * @param  array{ip?: ?string, justifications?: array<int|string, mixed>, others?: array<int|string, mixed>, respondent_key?: ?string, email?: ?string}  $meta
+     */
+    public function submitResponse(Survey $survey, array $answers, array $meta = []): SurveyResponse
+    {
+        $justifications = $meta['justifications'] ?? [];
+        $others = $meta['others'] ?? [];
+        $respondentKey = $meta['respondent_key'] ?? null;
+
+        if (!$survey->acceptsResponses()) {
             throw ValidationException::withMessages([
                 'survey' => 'Esta pesquisa está encerrada.',
             ]);
         }
 
-        $survey->loadMissing('questions');
+        if ($this->hasResponded($survey, $respondentKey)) {
+            throw ValidationException::withMessages([
+                'survey' => self::ALREADY_ANSWERED,
+            ]);
+        }
+
+        $survey->loadMissing('questions.choiceOptions');
         $questions = $survey->questions->keyBy('id');
-
-        // Valida TODAS as respostas antes de gravar qualquer coisa — sem isso, a única
-        // razão para envolver a gravação num DB::transaction() era desfazer o que já
-        // tinha sido salvo caso uma pergunta posterior falhasse a validação. Validando
-        // tudo antes, a gravação não precisa mais de rollback, e evita o mesmo problema
-        // de pooler (transaction-pooling não sustenta transação client-side multi-
-        // statement em produção) que afeta createSurvey()/updateSurvey() — ver comentário lá.
         $normalizedByQuestionId = [];
+        $files = [];
+
         foreach ($questions as $questionId => $question) {
+            $type = $this->types->make($question->type);
             $raw = $answers[$questionId] ?? null;
-            $value = is_string($raw) ? trim($raw) : $raw;
+            $other = is_string($others[$questionId] ?? null) ? $others[$questionId] : null;
 
-            if ($question->required && ($value === null || $value === '')) {
-                throw ValidationException::withMessages([
-                    "answers.{$questionId}" => 'Esta pergunta é obrigatória.',
-                ]);
-            }
-
-            if ($value === null || $value === '') {
+            if ($type->isEmpty($raw)) {
+                if ($question->required) {
+                    throw ValidationException::withMessages([
+                        "answers.{$questionId}" => 'Esta pergunta é obrigatória.',
+                    ]);
+                }
                 continue;
             }
 
-            $normalizedByQuestionId[$questionId] = $this->normalizeAnswer($question, $value);
+            $error = $type->error($question, $raw, $other);
+            if ($error) {
+                throw ValidationException::withMessages([
+                    "answers.{$questionId}" => $error,
+                ]);
+            }
+
+            $normalizedByQuestionId[$questionId] = $type->normalize($question, $raw, $other);
+            if ($raw instanceof UploadedFile) {
+                $files[$questionId] = $raw;
+            }
         }
 
-        $response = SurveyResponse::create([
-            'survey_id' => $survey->id,
-            'submitted_at' => now(),
-            'ip' => $ip,
-        ]);
+        try {
+            $response = SurveyResponse::create([
+                'survey_id' => $survey->id,
+                'respondent_key' => $survey->limitsOneResponse() ? $respondentKey : null,
+                'respondent_email' => $survey->collect_email ? ($meta['email'] ?? null) : null,
+                'submitted_at' => now(),
+                'ip' => $meta['ip'] ?? null,
+            ]);
+        } catch (QueryException $e) {
+            if (($e->errorInfo[0] ?? null) === '23505') {
+                throw ValidationException::withMessages(['survey' => self::ALREADY_ANSWERED]);
+            }
+            throw $e;
+        }
 
         foreach ($normalizedByQuestionId as $questionId => $normalized) {
+            $justification = null;
+            if ($questions[$questionId]->allow_justification && is_string($justifications[$questionId] ?? null)) {
+                $justification = mb_substr(trim($justifications[$questionId]), 0, 2000) ?: null;
+            }
+
             SurveyAnswer::create([
                 'survey_response_id' => $response->id,
                 'survey_question_id' => $questionId,
-                'value' => $normalized,
+                'value' => $normalized['value'],
+                'value_json' => $normalized['value_json'],
+                'justification' => $justification,
+            ]);
+        }
+
+        foreach ($files as $questionId => $file) {
+            $path = $file->store('survey-responses/' . $survey->id, 'local');
+            SurveyResponseFile::create([
+                'survey_response_id' => $response->id,
+                'survey_question_id' => $questionId,
+                'path' => $path,
+                'original_name' => $file->getClientOriginalName(),
+                'mime' => $file->getClientMimeType(),
+                'size' => $file->getSize() ?: 0,
             ]);
         }
 
         return $response->load('answers');
     }
 
-    /**
-     * @param  mixed  $value
-     */
-    private function normalizeAnswer(SurveyQuestion $question, $value): string
-    {
-        if ($question->type === SurveyQuestion::TYPE_SCALE) {
-            if (!is_numeric($value) || (int) $value < 1 || (int) $value > 5) {
-                throw ValidationException::withMessages([
-                    "answers.{$question->id}" => 'Informe um valor de 1 a 5.',
-                ]);
-            }
-
-            return (string) (int) $value;
-        }
-
-        if ($question->type === SurveyQuestion::TYPE_SINGLE_CHOICE) {
-            $options = $question->options ?? [];
-            if (!in_array((string) $value, $options, true)) {
-                throw ValidationException::withMessages([
-                    "answers.{$question->id}" => 'Selecione uma das opções disponíveis.',
-                ]);
-            }
-
-            return (string) $value;
-        }
-
-        return (string) $value;
-    }
-
     public function toggleActive(Survey $survey): Survey
     {
-        $survey->update(['is_active' => !$survey->is_active]);
+        $nextActive = !$survey->is_active;
+        $survey->update([
+            'is_active' => $nextActive,
+            'status' => $nextActive ? Survey::STATUS_PUBLISHED : Survey::STATUS_CLOSED,
+        ]);
 
         return $survey->fresh();
     }

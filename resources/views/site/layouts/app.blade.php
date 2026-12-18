@@ -4,13 +4,13 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <meta name="description" content="CIOP — Central Inteligente de Ocorrências Públicas. Protocolo, mapa, despacho, GPS do agente e acompanhamento operacional em tempo real.">
-    <title>@yield('title', 'CIOP — Central Inteligente de Ocorrências Públicas')</title>
+    <meta name="description" content="CIOP: Central Inteligente de Ocorrências Públicas. Protocolo, mapa, despacho, GPS do agente e acompanhamento operacional em tempo real.">
+    <title>@yield('title', 'CIOP: Central Inteligente de Ocorrências Públicas')</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('images/ciop-mark.svg') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/site-theme.css') }}?v=11">
+    <link rel="stylesheet" href="{{ asset('css/site-theme.css') }}?v=12">
     @stack('styles')
 </head>
 <body class="ciop-body">
@@ -56,7 +56,7 @@
                     <p class="ciop-footer-brand">CIOP</p>
                     <p class="ciop-footer-text">Central Inteligente de Ocorrências Públicas</p>
                 </div>
-                <a href="{{ route('login') }}" class="ciop-btn ciop-btn-ghost">Entrar no sistema</a>
+                <a href="{{ route('login') }}" class="ciop-btn ciop-btn-solid">Acessar</a>
             </div>
             <p class="ciop-footer-copy">© {{ date('Y') }} CIOP</p>
         </div>
