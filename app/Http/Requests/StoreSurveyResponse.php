@@ -3,9 +3,8 @@
 namespace App\Http\Requests;
 
 use App\Models\Survey;
-use App\Models\SurveyQuestion;
+use App\Services\Survey\QuestionTypes\QuestionTypeFactory;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreSurveyResponse extends FormRequest
 {
@@ -23,7 +22,7 @@ class StoreSurveyResponse extends FormRequest
         }
 
         $token = $this->route('token');
-        $this->surveyModel = Survey::with('questions')
+        $this->surveyModel = Survey::with('questions.choiceOptions')
             ->where('public_token', $token)
             ->first();
 
@@ -38,33 +37,29 @@ class StoreSurveyResponse extends FormRequest
         }
 
         $rules = [
-            // Id aleatório do aparelho (app sem login): base da chave anônima de "uma resposta por pessoa"
             'device_id' => ['nullable', 'string', 'max:64'],
             'answers' => ['nullable', 'array'],
             'justifications' => ['nullable', 'array'],
             'justifications.*' => ['nullable', 'string', 'max:2000'],
+            'other' => ['nullable', 'array'],
+            'other.*' => ['nullable', 'string', 'max:255'],
+            'company_website' => ['nullable', 'string', 'max:0'],
         ];
 
+        if ($survey->collect_email) {
+            $rules['respondent_email'] = ['required', 'email', 'max:255'];
+        }
+
+        $factory = app(QuestionTypeFactory::class);
         foreach ($survey->questions as $question) {
-            $key = "answers.{$question->id}";
-            $rule = [$question->required ? 'required' : 'nullable'];
-
-            if ($question->type === SurveyQuestion::TYPE_SCALE) {
-                $rule = array_merge($rule, ['integer', 'min:1', 'max:5']);
-            } elseif ($question->type === SurveyQuestion::TYPE_NUMBER) {
-                // Vírgula decimal aceita (pt-BR); a normalização para ponto fica no SurveyService
-                $rule = array_merge($rule, ['regex:/^-?\d+([.,]\d+)?$/', 'max:30']);
-            } elseif ($question->type === SurveyQuestion::TYPE_SINGLE_CHOICE) {
-                $rule[] = 'string';
-                $options = $question->options ?? [];
-                if ($options) {
-                    $rule[] = Rule::in($options);
-                }
-            } else {
-                $rule = array_merge($rule, ['string', 'max:5000']);
+            $type = $factory->make($question->type);
+            $rules["answers.{$question->id}"] = array_merge(
+                [$question->required ? 'required' : 'nullable'],
+                $type->rules($question)
+            );
+            foreach ($type->extraRules($question) as $key => $rule) {
+                $rules[$key] = $rule;
             }
-
-            $rules[$key] = $rule;
         }
 
         return $rules;
@@ -75,9 +70,10 @@ class StoreSurveyResponse extends FormRequest
         return [
             'answers.*.required' => 'Esta pergunta é obrigatória.',
             'answers.*.in' => 'Selecione uma das opções disponíveis.',
-            'answers.*.min' => 'Informe um valor de 1 a 5.',
+            'answers.*.min' => 'Informe um valor dentro da escala.',
             'answers.*.max' => 'Informe um valor válido.',
-            'answers.*.integer' => 'Informe um valor de 1 a 5.',
+            'answers.*.integer' => 'Informe um número inteiro.',
+            'company_website.max' => 'Não foi possível enviar a resposta.',
             'answers.*.regex' => 'Informe apenas números.',
             'justifications.*.max' => 'A justificativa deve ter no máximo 2000 caracteres.',
         ];

@@ -12,6 +12,7 @@ class SurveyResponse extends Model
     protected $fillable = [
         'survey_id',
         'respondent_key',
+        'respondent_email',
         'submitted_at',
         'ip',
     ];
@@ -28,5 +29,10 @@ class SurveyResponse extends Model
     public function answers()
     {
         return $this->hasMany(SurveyAnswer::class);
+    }
+
+    public function files()
+    {
+        return $this->hasMany(SurveyResponseFile::class);
     }
 }

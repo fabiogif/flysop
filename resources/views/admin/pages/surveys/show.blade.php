@@ -40,7 +40,7 @@
                 </div>
                 <div class="ciop-detail-item ciop-detail-wide">
                     <dt>Descrição</dt>
-                    <dd>{{ $survey->description ?: '—' }}</dd>
+                    <dd>{!! $survey->description ? $survey->descriptionHtml() : '—' !!}</dd>
                 </div>
                 <div class="ciop-detail-item ciop-detail-wide">
                     <dt>Link público</dt>

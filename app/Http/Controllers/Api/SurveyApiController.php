@@ -28,7 +28,7 @@ class SurveyApiController extends Controller
         $tenantId = Tenant::query()->value('id') ?? 1;
 
         $surveys = Survey::where('tenant_id', $tenantId)
-            ->where('is_active', true)
+            ->accepting()
             ->orderByDesc('updated_at')
             ->get();
 
@@ -74,7 +74,7 @@ class SurveyApiController extends Controller
             return response()->json(['message' => 'Pesquisa não encontrada.'], 404);
         }
 
-        if (!$survey->is_active) {
+        if (!$survey->acceptsResponses()) {
             return response()->json(['message' => 'Esta pesquisa está encerrada.'], 422);
         }
 
@@ -83,9 +83,16 @@ class SurveyApiController extends Controller
             return response()->json(['message' => SurveyService::ALREADY_ANSWERED], 422);
         }
 
-        $response = $this->surveyService->submitResponse($survey, $request->input('answers', []), [
+        $answers = $request->input('answers', []);
+        foreach ($request->file('answers', []) ?: [] as $questionId => $file) {
+            $answers[$questionId] = $file;
+        }
+
+        $response = $this->surveyService->submitResponse($survey, $answers, [
             'ip' => $request->ip(),
             'justifications' => $request->input('justifications', []),
+            'others' => $request->input('other', []),
+            'email' => $request->input('respondent_email'),
             'respondent_key' => $respondentKey,
         ]);
 

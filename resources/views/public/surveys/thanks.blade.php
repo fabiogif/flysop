@@ -8,7 +8,7 @@
         @if (!empty($alreadyAnswered))
             <p class="ciop-survey-lead">Você já respondeu “{{ $survey->title }}”. Cada pessoa pode responder uma vez.</p>
         @else
-            <p class="ciop-survey-lead">Sua resposta para “{{ $survey->title }}” foi registrada.</p>
+            <div class="ciop-survey-lead">{!! $survey->confirmationHtml() !!}</div>
         @endif
     </article>
 @endsection

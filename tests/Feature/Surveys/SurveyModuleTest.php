@@ -468,4 +468,147 @@ Não"],
 
         $this->assertSame(2, SurveyResponse::where('survey_id', $survey->id)->count());
     }
+
+    public function test_draft_survey_is_not_available_to_the_public(): void
+    {
+        $survey = Survey::factory()->create([
+            'status' => Survey::STATUS_DRAFT,
+            'is_active' => false,
+        ]);
+
+        $this->get(route('public.surveys.show', $survey->public_token))
+            ->assertOk()
+            ->assertSee('não está disponível');
+    }
+
+    public function test_survey_past_closes_at_is_closed_and_rejects_answers(): void
+    {
+        $survey = Survey::factory()->create([
+            'is_active' => true,
+            'status' => Survey::STATUS_PUBLISHED,
+            'closes_at' => now()->subMinute(),
+        ]);
+        $question = SurveyQuestion::factory()->create(['survey_id' => $survey->id, 'prompt' => 'Comentário']);
+
+        $this->get(route('public.surveys.show', $survey->public_token))
+            ->assertOk()
+            ->assertSee('encerrada');
+
+        $this->post(route('public.surveys.store', $survey->public_token), [
+            'answers' => [$question->id => 'tarde'],
+        ])->assertSessionHas('error');
+
+        $this->assertSame(0, SurveyResponse::where('survey_id', $survey->id)->count());
+    }
+
+    public function test_honeypot_rejects_the_response(): void
+    {
+        $survey = Survey::factory()->create(['is_active' => true]);
+        $question = SurveyQuestion::factory()->create(['survey_id' => $survey->id, 'prompt' => 'Comentário']);
+
+        $this->post(route('public.surveys.store', $survey->public_token), [
+            'answers' => [$question->id => 'ok'],
+            'company_website' => 'https://spam.test',
+        ])->assertSessionHasErrors('company_website');
+
+        $this->assertSame(0, SurveyResponse::where('survey_id', $survey->id)->count());
+    }
+
+    public function test_unlimited_responses_allow_the_same_browser_twice(): void
+    {
+        $survey = Survey::factory()->create([
+            'is_active' => true,
+            'status' => Survey::STATUS_PUBLISHED,
+            'limit_one_response' => false,
+        ]);
+        $question = SurveyQuestion::factory()->create(['survey_id' => $survey->id, 'prompt' => 'Comentário']);
+
+        $this->withCookie('survey_respondent', 'navegador-livre')
+            ->post(route('public.surveys.store', $survey->public_token), ['answers' => [$question->id => 'um']])
+            ->assertRedirect(route('public.surveys.thanks', $survey->public_token));
+
+        $this->withCookie('survey_respondent', 'navegador-livre')
+            ->post(route('public.surveys.store', $survey->public_token), ['answers' => [$question->id => 'dois']])
+            ->assertRedirect(route('public.surveys.thanks', $survey->public_token));
+
+        $this->assertSame(2, SurveyResponse::where('survey_id', $survey->id)->whereNull('respondent_key')->count());
+    }
+
+    public function test_other_option_stores_the_written_text(): void
+    {
+        $survey = Survey::factory()->create(['is_active' => true]);
+        $question = SurveyQuestion::factory()->create([
+            'survey_id' => $survey->id,
+            'type' => SurveyQuestion::TYPE_SINGLE_CHOICE,
+            'prompt' => 'Motivo',
+            'options' => ['Sim', 'Outro'],
+            'config' => ['allow_other' => true],
+        ]);
+
+        $this->post(route('public.surveys.store', $survey->public_token), [
+            'answers' => [$question->id => 'Outro'],
+            'other' => [$question->id => 'detalhe'],
+        ])->assertRedirect(route('public.surveys.thanks', $survey->public_token));
+
+        $this->assertDatabaseHas('survey_answers', [
+            'survey_question_id' => $question->id,
+            'value' => 'Outro: detalhe',
+        ]);
+    }
+
+    public function test_public_can_upload_a_pdf_and_a_bad_type_is_rejected(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $survey = Survey::factory()->create(['is_active' => true]);
+        $question = SurveyQuestion::factory()->create([
+            'survey_id' => $survey->id,
+            'type' => SurveyQuestion::TYPE_FILE,
+            'prompt' => 'Anexo',
+            'required' => true,
+        ]);
+
+        $this->post(route('public.surveys.store', $survey->public_token), [
+            'answers' => [
+                $question->id => \Illuminate\Http\UploadedFile::fake()->create('anexo.pdf', 40, 'application/pdf'),
+            ],
+        ])->assertRedirect(route('public.surveys.thanks', $survey->public_token));
+
+        $this->assertDatabaseHas('survey_response_files', [
+            'survey_question_id' => $question->id,
+            'original_name' => 'anexo.pdf',
+        ]);
+
+        $this->post(route('public.surveys.store', $survey->public_token), [
+            'answers' => [
+                $question->id => \Illuminate\Http\UploadedFile::fake()->create('virus.exe', 10, 'application/octet-stream'),
+            ],
+        ])->assertSessionHasErrors('answers.' . $question->id);
+    }
+
+    public function test_admin_can_export_responses_as_csv_and_xlsx(): void
+    {
+        $user = $this->actingAsAdmin();
+        $survey = Survey::factory()->create([
+            'tenant_id' => $user->tenant_id,
+            'is_active' => true,
+        ]);
+        $question = SurveyQuestion::factory()->create([
+            'survey_id' => $survey->id,
+            'prompt' => 'Comentário',
+        ]);
+        $response = SurveyResponse::create([
+            'survey_id' => $survey->id,
+            'submitted_at' => now(),
+        ]);
+        SurveyAnswer::create([
+            'survey_response_id' => $response->id,
+            'survey_question_id' => $question->id,
+            'value' => 'ok',
+        ]);
+
+        $this->get(route('surveys.responses.export', ['id' => $survey->id, 'format' => 'csv']))
+            ->assertOk();
+        $this->get(route('surveys.responses.export', ['id' => $survey->id]))
+            ->assertOk();
+    }
 }

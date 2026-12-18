@@ -1,0 +1,251 @@
+openapi: 3.0.3
+info:
+  title: CIOP — Pesquisas
+  version: 1.1.0
+  description: >
+    Formulário público de pesquisas. Os campos antigos continuam.
+    status, config, description da pergunta, seções e o e-mail opcional são adições.
+    Tipos novos que o aplicativo ainda não desenha devem aparecer como
+    "Esta pergunta precisa da versão nova do aplicativo" e, se forem obrigatórios, bloquear o envio.
+servers:
+  - url: /api
+paths:
+  /surveys:
+    get:
+      summary: Pesquisas que estão aceitando resposta
+      parameters:
+        - in: query
+          name: device_id
+          schema:
+            type: string
+            maxLength: 64
+          description: Identificador aleatório do aparelho, usado só para marcar answered.
+      responses:
+        '200':
+          description: Lista
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Survey'
+  /surveys/{token}:
+    get:
+      summary: Pesquisa publicada pelo token público
+      parameters:
+        - $ref: '#/components/parameters/Token'
+      responses:
+        '200':
+          description: Pesquisa com perguntas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Survey'
+        '404':
+          description: Token inexistente ou pesquisa que não aceita resposta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+  /surveys/{token}/responses:
+    post:
+      summary: Envia uma resposta
+      parameters:
+        - $ref: '#/components/parameters/Token'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResponsePayload'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResponsePayload'
+      responses:
+        '201':
+          description: Resposta gravada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        '422':
+          description: Encerrada, já respondida, ou resposta inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+components:
+  parameters:
+    Token:
+      in: path
+      name: token
+      required: true
+      schema:
+        type: string
+  schemas:
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+    Survey:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        public_token:
+          type: string
+        is_active:
+          type: boolean
+          description: Verdadeiro somente quando status é published.
+        status:
+          type: string
+          enum: [draft, published, closed]
+        collect_email:
+          type: boolean
+        limit_one_response:
+          type: boolean
+        opens_at:
+          type: string
+          format: date-time
+          nullable: true
+        closes_at:
+          type: string
+          format: date-time
+          nullable: true
+        confirmation_message:
+          type: string
+          nullable: true
+        answered:
+          type: boolean
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Question'
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/Section'
+    Section:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        position:
+          type: integer
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Question'
+    Question:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum:
+            - text
+            - short_text
+            - number
+            - single_choice
+            - checkboxes
+            - dropdown
+            - file
+            - scale
+            - rating
+            - choice_grid
+            - checkbox_grid
+            - date
+            - time
+        prompt:
+          type: string
+        description:
+          type: string
+          nullable: true
+        options:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: Opções de escolha. Grades usam config.rows e config.columns.
+        config:
+          type: object
+          nullable: true
+          properties:
+            min:
+              type: integer
+            max:
+              type: integer
+            allow_other:
+              type: boolean
+            rows:
+              type: array
+              items:
+                type: string
+            columns:
+              type: array
+              items:
+                type: string
+            max_kb:
+              type: integer
+            mimes:
+              type: array
+              items:
+                type: string
+        required:
+          type: boolean
+        allow_justification:
+          type: boolean
+        sort_order:
+          type: integer
+    ResponsePayload:
+      type: object
+      properties:
+        device_id:
+          type: string
+          maxLength: 64
+        respondent_email:
+          type: string
+          format: email
+          description: Obrigatório somente quando collect_email está ligado.
+        company_website:
+          type: string
+          maxLength: 0
+          description: Campo escondido. Qualquer valor rejeita o envio.
+        answers:
+          type: object
+          additionalProperties: true
+          description: >
+            Mapa do id da pergunta para o valor. Texto, número, data (Y-m-d),
+            horário (H:i), escolha e lista são string. Caixas de seleção são lista.
+            Grade de escolha é objeto linha para coluna. Grade de caixas é objeto
+            linha para lista de colunas. Arquivo vai em multipart no mesmo campo.
+        other:
+          type: object
+          additionalProperties:
+            type: string
+          description: Texto da opção Outro, indexado pelo id da pergunta.
+        justifications:
+          type: object
+          additionalProperties:
+            type: string

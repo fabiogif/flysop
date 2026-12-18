@@ -27,13 +27,24 @@ class PublicSurveyController extends Controller
             abort(404);
         }
 
-        if (!$survey->is_active) {
+        if (!$survey->acceptsResponses()) {
             return view('public.surveys.closed', compact('survey'));
         }
 
         if ($this->surveyService->hasResponded($survey, $this->respondentKey($request))) {
             return view('public.surveys.thanks', ['survey' => $survey, 'alreadyAnswered' => true]);
         }
+
+        $seed = null;
+        if ($survey->shuffle_questions) {
+            $sessionKey = 'survey_shuffle_' . $survey->id;
+            $seed = $request->session()->get($sessionKey);
+            if (!$seed) {
+                $seed = random_int(1, 999999);
+                $request->session()->put($sessionKey, $seed);
+            }
+        }
+        $survey = $this->surveyService->orderedForDisplay($survey, $seed);
 
         return view('public.surveys.show', compact('survey'));
     }
@@ -46,17 +57,23 @@ class PublicSurveyController extends Controller
             abort(404);
         }
 
-        if (!$survey->is_active) {
+        if (!$survey->acceptsResponses()) {
             return redirect()
                 ->route('public.surveys.show', $token)
                 ->with('error', 'Esta pesquisa está encerrada.');
         }
 
         $browserId = $request->cookie(self::RESPONDENT_COOKIE) ?: (string) Str::uuid();
+        $answers = $request->input('answers', []);
+        foreach ($request->file('answers', []) ?: [] as $questionId => $file) {
+            $answers[$questionId] = $file;
+        }
 
-        $this->surveyService->submitResponse($survey, $request->input('answers', []), [
+        $this->surveyService->submitResponse($survey, $answers, [
             'ip' => $request->ip(),
             'justifications' => $request->input('justifications', []),
+            'others' => $request->input('other', []),
+            'email' => $request->input('respondent_email'),
             'respondent_key' => $this->surveyService->respondentKey("web:{$browserId}"),
         ]);
 

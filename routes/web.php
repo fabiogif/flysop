@@ -164,6 +164,8 @@ Route::prefix('admin')
         Route::any('/surveys/search', [SurveyController::class, 'search'])->name('surveys.search');
         Route::post('/surveys/{id}/toggle', [SurveyController::class, 'toggle'])->name('surveys.toggle');
         Route::get('/surveys/{id}/responses', [SurveyController::class, 'responses'])->name('surveys.responses');
+        Route::get('/surveys/{id}/responses/export', [SurveyController::class, 'export'])->name('surveys.responses.export');
+        Route::get('/surveys/{id}/files/{file}', [SurveyController::class, 'downloadFile'])->name('surveys.files.download');
         Route::get('/surveys/{id}/responses/pdf', [SurveyController::class, 'responsesPdf'])->name('surveys.responses.pdf');
         Route::get('/surveys/{id}/responses/{response}/pdf', [SurveyController::class, 'responsePdf'])->name('surveys.response.pdf');
         Route::delete('/surveys/{id}/responses/{response}', [SurveyController::class, 'destroyResponse'])->name('surveys.response.destroy');

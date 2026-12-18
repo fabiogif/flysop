@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/ciop-survey.css') }}?v=1">
+    <link rel="stylesheet" href="{{ asset('css/ciop-survey.css') }}?v=2">
     @stack('styles')
 </head>
 <body class="ciop-survey-body">
@@ -18,5 +18,6 @@
         </header>
         @yield('content')
     </main>
+    @stack('scripts')
 </body>
 </html>

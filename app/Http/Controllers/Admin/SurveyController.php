@@ -2,19 +2,26 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exports\SurveyResponsesExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUpdateSurvey;
 use App\Models\Survey;
+use App\Models\SurveyResponseFile;
+use App\Policies\SurveyPolicy;
+use App\Repositories\Contracts\SurveyRepositoryInterface;
 use App\Services\AuditLogger;
 use App\Services\SurveyService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Endroid\QrCode\Builder\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Maatwebsite\Excel\Facades\Excel;
 
 class SurveyController extends Controller
 {
     public function __construct(
         protected SurveyService $surveyService,
+        protected SurveyRepositoryInterface $surveys,
         protected AuditLogger $audit
     ) {
         $this->middleware(['can:surveys']);
@@ -22,11 +29,7 @@ class SurveyController extends Controller
 
     public function index()
     {
-        $surveys = Survey::query()
-            ->where('tenant_id', auth()->user()->tenant_id)
-            ->withCount(['questions', 'responses'])
-            ->orderByDesc('updated_at')
-            ->paginate();
+        $surveys = $this->surveys->paginateForTenant((int) auth()->user()->tenant_id);
 
         return view('admin.pages.surveys.index', compact('surveys'));
     }
@@ -69,7 +72,7 @@ class SurveyController extends Controller
             return redirect()->route('surveys.index');
         }
 
-        $survey->load('questions');
+        $survey->load('questions.section');
 
         return view('admin.pages.surveys.edit', compact('survey'));
     }
@@ -105,17 +108,7 @@ class SurveyController extends Controller
     public function search(Request $request)
     {
         $filters = $request->only('filter');
-        $surveys = Survey::query()
-            ->where('tenant_id', auth()->user()->tenant_id)
-            ->withCount(['questions', 'responses'])
-            ->when($request->filter, function ($query) use ($request) {
-                $query->where(function ($q) use ($request) {
-                    $q->where('title', 'ILIKE', '%' . $request->filter . '%')
-                        ->orWhere('description', 'ILIKE', '%' . $request->filter . '%');
-                });
-            })
-            ->orderByDesc('updated_at')
-            ->paginate();
+        $surveys = $this->surveys->paginateForTenant((int) auth()->user()->tenant_id, $request->filter);
 
         return view('admin.pages.surveys.index', compact('surveys', 'filters'));
     }
@@ -144,7 +137,7 @@ class SurveyController extends Controller
         $period = $this->validatedPeriod($request);
         $survey->load('questions');
         $responses = $this->surveyService->responsesQuery($survey, $period)
-            ->with('answers')
+            ->with(['answers', 'files'])
             ->paginate(20)
             ->withQueryString();
         $summary = $this->surveyService->summarize($survey, $period);
@@ -248,11 +241,54 @@ class SurveyController extends Controller
         ]);
     }
 
+    public function export(Request $request, $id)
+    {
+        $survey = $this->findTenantSurvey($id);
+        if (!$survey) {
+            return redirect()->route('surveys.index');
+        }
+
+        $period = $this->validatedPeriod($request);
+        $survey->load('questions');
+        $format = $request->query('format') === 'csv' ? \Maatwebsite\Excel\Excel::CSV : \Maatwebsite\Excel\Excel::XLSX;
+        $extension = $format === \Maatwebsite\Excel\Excel::CSV ? 'csv' : 'xlsx';
+
+        return Excel::download(
+            new SurveyResponsesExport($survey, $period),
+            'pesquisa-' . $survey->id . '.' . $extension,
+            $format
+        );
+    }
+
+    public function downloadFile($id, $file)
+    {
+        $survey = $this->findTenantSurvey($id);
+        if (!$survey) {
+            return redirect()->route('surveys.index');
+        }
+
+        $file = SurveyResponseFile::query()
+            ->where('id', $file)
+            ->whereHas('response', fn ($query) => $query->where('survey_id', $survey->id))
+            ->first();
+        if (!$file || !Storage::disk('local')->exists($file->path)) {
+            return redirect()->route('surveys.responses', $survey->id);
+        }
+
+        return Storage::disk('local')->download($file->path, $file->original_name);
+    }
+
+    /**
+     * Policy chamada direto: Gate::before libera isAdmin() e furaria o isolamento de tenant.
+     */
     private function findTenantSurvey($id): ?Survey
     {
-        return Survey::query()
-            ->where('tenant_id', auth()->user()->tenant_id)
-            ->where('id', $id)
-            ->first();
+        $survey = $this->surveys->find((int) $id);
+        $user = auth()->user();
+        if (!$survey || !$user || !app(SurveyPolicy::class)->view($user, $survey)) {
+            return null;
+        }
+
+        return $survey;
     }
 }

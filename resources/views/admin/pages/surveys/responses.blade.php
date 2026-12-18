@@ -32,6 +32,8 @@
             </div>
             <div class="mb-2">
                 <button type="submit" class="btn btn-info btn-sm"><i class="fas fa-filter"></i> Filtrar</button>
+                <a class="btn btn-outline-secondary btn-sm" href="{{ route('surveys.responses.export', ['id' => $survey->id, 'format' => 'csv'] + ($period ?? [])) }}">CSV</a>
+                <a class="btn btn-outline-secondary btn-sm" href="{{ route('surveys.responses.export', ['id' => $survey->id] + ($period ?? [])) }}">XLSX</a>
                 @if (array_filter($period))
                     <a href="{{ route('surveys.responses', $survey->id) }}" class="btn btn-outline-secondary btn-sm">Limpar</a>
                 @endif
@@ -49,6 +51,9 @@
                         · {{ $item['total'] }} resposta(s)
                         @if ($item['average'] !== null) · média {{ number_format($item['average'], 2, ',', '') }} @endif
                     </small>
+                    @if ($item['counts'])
+                        <canvas class="survey-chart mt-2" width="480" height="140" data-counts='@json($item['counts'])'></canvas>
+                    @endif
                     @foreach ($item['counts'] as $label => $count)
                         @php $percent = $item['total'] ? round($count * 100 / $item['total']) : 0; @endphp
                         <div class="d-flex align-items-center mt-1">
@@ -108,6 +113,9 @@
                                     <td>{{ $question->prompt }}</td>
                                     <td>
                                         {{ $answer->value ?? '—' }}
+                                        @foreach ($response->files->where('survey_question_id', $question->id) as $file)
+                                            <div><a href="{{ route('surveys.files.download', [$survey->id, $file->id]) }}">{{ $file->original_name }}</a></div>
+                                        @endforeach
                                         @if ($answer && $answer->justification)
                                             <div class="text-muted small">Justificativa: {{ $answer->justification }}</div>
                                         @endif
@@ -128,4 +136,28 @@
     <div class="mt-2">
         {!! $responses->links() !!}
     </div>
+    <script>
+    document.querySelectorAll('.survey-chart').forEach(function (canvas) {
+        var counts = {};
+        try { counts = JSON.parse(canvas.getAttribute('data-counts') || '{}'); } catch (e) { return; }
+        var labels = Object.keys(counts);
+        if (!labels.length) return;
+        var ctx = canvas.getContext('2d');
+        var max = Math.max.apply(null, labels.map(function (label) { return counts[label]; }).concat([1]));
+        var width = canvas.width;
+        var height = canvas.height;
+        var bar = Math.max(8, (width - 16) / labels.length - 8);
+        ctx.clearRect(0, 0, width, height);
+        labels.forEach(function (label, index) {
+            var value = counts[label];
+            var barHeight = Math.round((value / max) * (height - 28));
+            var x = 8 + index * (bar + 8);
+            ctx.fillStyle = '#0b4f4a';
+            ctx.fillRect(x, height - 20 - barHeight, bar, barHeight);
+            ctx.fillStyle = '#3a4a52';
+            ctx.font = '11px sans-serif';
+            ctx.fillText(String(value), x, height - 22 - barHeight);
+        });
+    });
+    </script>
 @endsection

@@ -63,6 +63,9 @@ export const SurveyDetailScreen: React.FC<SurveyDetailScreenProps> = ({
     if (!survey?.questions) return false;
     for (const q of survey.questions) {
       if (q.required) {
+        if (!['text', 'number', 'single_choice', 'scale'].includes(q.type)) {
+          return false;
+        }
         const val = answers[q.id];
         if (val === undefined || val === null || val === '') {
           return false;
@@ -243,6 +246,12 @@ export const SurveyDetailScreen: React.FC<SurveyDetailScreenProps> = ({
               )}
 
               {/* Type: scale (1 to 5) */}
+              {!['text', 'number', 'single_choice', 'scale'].includes(q.type) && (
+                <Text style={styles.errorText}>
+                  Esta pergunta precisa da versão nova do aplicativo.
+                </Text>
+              )}
+
               {q.type === 'scale' && (
                 <View style={styles.scaleContainer}>
                   {[1, 2, 3, 4, 5].map((num) => {

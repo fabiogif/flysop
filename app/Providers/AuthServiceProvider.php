@@ -2,8 +2,9 @@
 
 namespace App\Providers;
 
-use App\Models\{User, Permission, Occurrences};
+use App\Models\{User, Permission, Occurrences, Survey};
 use App\Policies\OccurrencePolicy;
+use App\Policies\SurveyPolicy;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
 use Illuminate\Support\Facades\Gate;
 
@@ -16,6 +17,7 @@ class AuthServiceProvider extends ServiceProvider
      */
     protected $policies = [
         Occurrences::class => OccurrencePolicy::class,
+        Survey::class => SurveyPolicy::class,
     ];
 
     /**

@@ -257,9 +257,10 @@ Crie pesquisas com perguntas e acompanhe respostas.
 ![Pesquisas](screenshots/09-surveys.png)
 
 1. Clique em **Adicionar**.
-2. Defina título, status e perguntas.
-3. Publique (**Ativa**) e compartilhe o link/formulario conforme o fluxo da organização.
-4. Use **Respostas** para analisar retornos.
+2. Defina título, descrição e o status: rascunho, publicada ou encerrada. Só a publicada aceita resposta, e só dentro das datas de abertura e encerramento, se elas existirem.
+3. Agrupe as perguntas em seções. Os tipos incluem resposta curta, parágrafo, escolhas, lista, arquivo, escala, classificação, grades, data e horário. Dá para duplicar, excluir e reordenar.
+4. Copie o link público ou o QR code. Por padrão cada pessoa responde uma vez e o e-mail não é pedido.
+5. Em **Respostas**, filtre por data, veja o resumo e exporte CSV ou XLSX. O PDF continua disponível.
 
 ---
 
