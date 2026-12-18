@@ -3,6 +3,13 @@
     $options = $question->optionLabels();
     $otherLabels = $question->otherLabels();
     [$scaleMin, $scaleMax] = $question->scaleBounds();
+    $posted = old('answers.'.$question->id);
+    $otherOpen = (bool) old('other.'.$question->id);
+    if (is_array($posted)) {
+        $otherOpen = $otherOpen || count(array_intersect($posted, $otherLabels)) > 0;
+    } elseif (is_string($posted)) {
+        $otherOpen = $otherOpen || in_array($posted, $otherLabels, true);
+    }
 @endphp
 <fieldset class="ciop-survey-field {{ $errors->has('answers.'.$question->id) ? 'is-invalid' : '' }}" data-question>
     <legend>
@@ -55,8 +62,8 @@
             </div>
         @endif
         @if ($otherLabels)
-            <input type="text" name="other[{{ $question->id }}]" maxlength="255" placeholder="Descreva"
-                value="{{ old('other.'.$question->id) }}">
+            <input type="text" class="ciop-survey-other" name="other[{{ $question->id }}]" maxlength="255" placeholder="Descreva"
+                data-labels='@json($otherLabels)' value="{{ old('other.'.$question->id) }}" {{ $otherOpen ? '' : 'hidden' }}>
         @endif
         @if ($question->allow_justification)
             <label class="ciop-survey-hint" for="justification-{{ $question->id }}">Justificativa (opcional)</label>
@@ -73,8 +80,8 @@
             @endforeach
         </div>
         @if ($otherLabels)
-            <input type="text" name="other[{{ $question->id }}]" maxlength="255" placeholder="Descreva"
-                value="{{ old('other.'.$question->id) }}">
+            <input type="text" class="ciop-survey-other" name="other[{{ $question->id }}]" maxlength="255" placeholder="Descreva"
+                data-labels='@json($otherLabels)' value="{{ old('other.'.$question->id) }}" {{ $otherOpen ? '' : 'hidden' }}>
         @endif
     @elseif ($type === 'scale')
         <div class="ciop-survey-scale" role="radiogroup" aria-label="Escala de {{ $scaleMin }} a {{ $scaleMax }}">

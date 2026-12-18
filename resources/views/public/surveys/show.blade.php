@@ -72,8 +72,26 @@
 <script>
 (function () {
     var form = document.getElementById('survey-form');
-    var sections = form ? form.querySelectorAll('[data-section]') : [];
-    if (!form || sections.length < 2) return;
+    if (!form) return;
+    form.querySelectorAll('[data-question]').forEach(function (field) {
+        var box = field.querySelector('.ciop-survey-other');
+        if (!box) return;
+        var labels = [];
+        try { labels = JSON.parse(box.getAttribute('data-labels') || '[]'); } catch (e) { labels = []; }
+        function sync() {
+            var open = false;
+            field.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(function (input) {
+                if (input.checked && labels.indexOf(input.value) !== -1) open = true;
+            });
+            var select = field.querySelector('select');
+            if (select && labels.indexOf(select.value) !== -1) open = true;
+            box.hidden = !open;
+        }
+        field.addEventListener('change', sync);
+        sync();
+    });
+    var sections = form.querySelectorAll('[data-section]');
+    if (sections.length < 2) return;
     var index = 0;
     var prev = document.getElementById('survey-prev');
     var next = document.getElementById('survey-next');

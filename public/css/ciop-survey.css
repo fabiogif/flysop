@@ -233,10 +233,36 @@ body.ciop-survey-body {
   font-size: 1.25rem;
 }
 
+.ciop-survey-form [hidden] {
+  display: none !important;
+}
+
+.ciop-survey-field > .ciop-survey-hint {
+  margin: -0.15rem 0 0.75rem;
+}
+
+.ciop-survey-choice input {
+  accent-color: var(--ciop-teal);
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 auto;
+}
+
+.ciop-survey-other {
+  margin-top: 0.45rem;
+}
+
 .ciop-survey-nav {
   display: flex;
   gap: 0.75rem;
-  flex-wrap: wrap;
+  margin-top: 0.35rem;
+}
+
+.ciop-survey-nav .ciop-survey-submit,
+.ciop-survey-nav .ciop-survey-secondary {
+  flex: 1;
+  width: auto;
+  margin-top: 0;
 }
 
 .ciop-survey-secondary {
